@@ -236,7 +236,6 @@ kbd{font:600 12px/1.4 ui-monospace,Consolas,monospace;border:1px solid var(--lin
     <div class="opts">
       <label class="chk"><input id="autoDate" type="checkbox"> Use today's date automatically</label>
       <label class="chk"><input id="coverOn" type="checkbox" checked> Include cover page</label>
-      <label class="f"><span>Photos per page</span><select id="perPage"><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
     </div>
   </div>
 
@@ -571,10 +570,19 @@ function askZone(){
   if(!ST.zones.length)return Promise.resolve('');
   return new Promise(res=>{
     const box=$('#zonePick'),list=$('#zpList');list.textContent='';
-    const done=z=>{box.classList.remove('on');res(z);};
+    const done=z=>{removeEventListener('keydown',key,true);box.classList.remove('on');res(z);};
     ST.zones.forEach(z=>{const b=document.createElement('button');b.type='button';b.className='btn'+(z===S.zone?' pri':'');b.textContent=z;
       b.onclick=()=>{S.zone=z;$('#zoneSel').value=z;done(z);};list.appendChild(b);});
-    $('#zpSkip').onclick=()=>done('');box.classList.add('on');
+    const key=e=>{
+      e.stopPropagation();const btns=[...list.children],i=btns.indexOf(document.activeElement);
+      if(e.key==='Escape'){e.preventDefault();return done('');}
+      if(/^Arrow/.test(e.key)){e.preventDefault();const d=/Down|Right/.test(e.key)?1:-1;btns[(i+d+btns.length)%btns.length].focus();return;}
+      if(e.key.length!==1||e.ctrlKey||e.metaKey||e.altKey||e.key===' ')return;
+      const hit=btns.filter(b=>b.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase()));if(!hit.length)return;
+      e.preventDefault();if(hit.length===1)hit[0].click();else hit[(hit.indexOf(document.activeElement)+1)%hit.length].focus();
+    };
+    addEventListener('keydown',key,true);
+    $('#zpSkip').onclick=()=>done('');box.classList.add('on');setTimeout(()=>(list.querySelector('.pri')||list.firstChild).focus(),50);
   });
 }
 async function runQueue(){
@@ -616,7 +624,7 @@ function placeSlide(p){ // put one slide where its zone belongs, leaving everyth
 const nextOrd=()=>S.photos.reduce((m,p)=>Math.max(m,p.ord||0),0)+1;
 function renderPhotos(){
   S.photos.forEach((p,i)=>{if(p.ord==null)p.ord=i+1;});
-  const g=$('#pgrid');const n=S.photos.length;const fo=captureFocus();
+  const g=$('#pgrid');const n=S.photos.length;const joined={};pageGroups(S.photos).forEach(x=>x.list.slice(1).forEach(p=>joined[p.id]=x.start+1));const fo=captureFocus();
   $('#slideHint').textContent=ST.autoSeq?'When you choose a zone, the slide goes to that zone\'s place in your Zones order. You can still drag it (⠿) or use ◀ ▶ to put it wherever you want. "Sort by zones" re-sorts all.':'Drag a card by its ⠿ handle to reorder (or use the ◀ ▶ buttons).';
   $('#drop').classList.toggle('compact',n>0);$('#slideN').textContent=n?`(${n})`:'';$('#slideEmpty').hidden=n>0;$('#slideHint').hidden=n===0;$('#kbHelp').hidden=n===0;
   g.innerHTML=S.photos.map((p,i)=>`
@@ -625,6 +633,7 @@ function renderPhotos(){
      <div class="pb">
        <select data-f="zone" aria-label="Zone"><option value=""${p.zone?'':' selected'}>Select zone</option>${ST.zones.concat((ST.zones.includes(p.zone)||!p.zone)?[]:[p.zone]).map(z=>`<option${z===p.zone?' selected':''}>${esc(z)}</option>`).join('')}</select>
        <textarea data-f="caption" rows="2" list="capList" placeholder="Caption for this photo" aria-label="Caption">${esc(p.caption)}</textarea>
+       ${joined[p.id]?`<div class="hint">Same page as slide ${joined[p.id]}</div>`:`<select data-f="per" aria-label="Photos on this page">${[1,2,4].map(v=>`<option value="${v}"${v===(+p.per||1)?' selected':''}>${v} photo${v>1?'s':''} on this page</option>`).join('')}</select>`}
        <div class="acts">
          <button class="ib" data-a="up" ${i===0?'disabled':''} aria-label="Move earlier" title="Move earlier"><svg class="i"><use href="#i-left"/></svg></button>
          <button class="ib" data-a="dn" ${i===n-1?'disabled':''} aria-label="Move later" title="Move later"><svg class="i"><use href="#i-right"/></svg></button>
@@ -640,7 +649,7 @@ function renderPhotos(){
 const pgrid=$('#pgrid');
 const pid=el=>el.closest('.pc')?.dataset.id;
 pgrid.addEventListener('input',e=>{const p=S.photos.find(p=>p.id===pid(e.target));if(!p)return;const f=e.target.dataset.f;if(f){p[f]=e.target.value;draftSoon();}});
-pgrid.addEventListener('change',e=>{if(e.target.dataset.f!=='zone')return;const id=pid(e.target),p=S.photos.find(x=>x.id===id);if(!p)return;
+pgrid.addEventListener('change',e=>{if(e.target.dataset.f==='per'){renderPhotos();draftSoon();return;}if(e.target.dataset.f!=='zone')return;const id=pid(e.target),p=S.photos.find(x=>x.id===id);if(!p)return;
   if(ST.autoSeq)placeSlide(p);renderPhotos();draftSoon();
   if(KB.viaZ===id){KB.viaZ=null;const c0=pgrid.querySelector(`[data-id="${id}"]`);if(c0)c0.focus({preventScroll:true});}
   if(ST.autoSeq){const c=pgrid.querySelector(`[data-id="${id}"]`);if(c){c.scrollIntoView({block:'center',behavior:'smooth'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),1200);}}});
@@ -723,14 +732,13 @@ document.addEventListener('contextmenu',e=>{if(DR.on)e.preventDefault();});
 /* ---------- draft autosave ---------- */
 let dT=null;
 function draftSoon(){clearTimeout(dT);dT=setTimeout(saveDraft,700);}
-const packPhotos=()=>S.photos.map(p=>({id:p.id,src:p.srcBlob,img:p.imgBlob,zone:p.zone,caption:p.caption,crop:p.crop,ord:p.ord}));
-const unpack=arr=>arr.map((p,i)=>({id:p.id||uid(),ord:p.ord??i+1,srcBlob:p.src,imgBlob:p.img,url:URL.createObjectURL(p.img),crop:p.crop||newCrop(),zone:p.zone,caption:p.caption||''}));
+const packPhotos=()=>S.photos.map(p=>({id:p.id,src:p.srcBlob,img:p.imgBlob,zone:p.zone,caption:p.caption,crop:p.crop,ord:p.ord,per:p.per}));
+const unpack=arr=>arr.map((p,i)=>({id:p.id||uid(),ord:p.ord??i+1,srcBlob:p.src,imgBlob:p.img,url:URL.createObjectURL(p.img),crop:p.crop||newCrop(),zone:p.zone,caption:p.caption||'',per:p.per}));
 async function saveDraft(){
   if(!S.photos.length&&!S.title){await kvDel('draft');return;}
   await kvSet('draft',{date:S.date,title:S.title,zone:S.zone,editId:S.editId,photos:packPhotos()});
 }
 function syncForm(){
-  $('#perPage').value=ST.perPage||1;
   fillZoneSelect();$('#zoneSel').value=S.zone;$('#titleIn').value=S.title;$('#dateIn').value=S.date;
   $('#autoDate').checked=ST.autoDate&&!S.editId;$('#editBanner').hidden=!S.editId;renderPhotos();
 }
@@ -852,14 +860,18 @@ async function drawMulti(doc,list,per,pg,n,dateStr){
   }
   pageNo(doc,pg,n);
 }
+function pageGroups(ph){
+  const out=[];for(let i=0;i<ph.length;){const per=+ph[i].per||1,list=ph.slice(i,i+per);out.push({per,list,start:i});i+=list.length;}
+  return out;
+}
 async function buildPdf(data,onProgress){
   const {jsPDF}=window.jspdf;const doc=new jsPDF({orientation:'landscape',unit:'pt',format:'a4',compress:true});
-  const ds=fmtDate(data.date),m=data.photos.length,off=data.coverOn?1:0,per=+ST.perPage||1,pages=Math.ceil(m/per),n=pages+off;let first=true;
+  const ds=fmtDate(data.date),m=data.photos.length,off=data.coverOn?1:0,groups=pageGroups(data.photos),pages=groups.length,n=pages+off;let first=true;
   if(data.coverOn){await drawCover(doc,ds,1,n);first=false;}
   for(let i=0;i<pages;i++){
     onProgress&&onProgress(i+1,pages);await nextFrame();
     if(!first)doc.addPage('a4','landscape');first=false;
-    if(per===1)await drawSlide(doc,data.photos[i],i+1+off,n,ds);else await drawMulti(doc,data.photos.slice(i*per,(i+1)*per),per,i+1+off,n,ds);
+    const g=groups[i];if(g.per===1)await drawSlide(doc,g.list[0],i+1+off,n,ds);else await drawMulti(doc,g.list,g.per,i+1+off,n,ds);
   }
   return doc.output('blob');
 }
@@ -912,7 +924,6 @@ $('#genBtn').onclick=async()=>{
 };
 
 /* ---------- reports ---------- */
-$('#perPage').onchange=e=>{ST.perPage=+e.target.value;saveSettings();};
 $('#mFrom').value=todayISO().slice(0,8)+'01';$('#mTo').value=$('#wDate').value=todayISO();
 function byZone(acts){
   const m=new Map();
@@ -984,7 +995,7 @@ $('#pastList').addEventListener('click',async e=>{
     S.photos.forEach(p=>URL.revokeObjectURL(p.url));S.photos=unpack(a.photos);S.editId=a.id;S.date=a.date;S.title=a.title||'';S.zone=a.zone;
     ST.autoDate=false;syncForm();showTab('create');toast('Loaded for editing');draftSoon();
   }else if(b.dataset.a==='pdf'){
-    await generate({date:a.date,coverOn:ST.coverOn,photos:a.photos.map(p=>({imgBlob:p.img,zone:p.zone,caption:p.caption}))},b);
+    await generate({date:a.date,coverOn:ST.coverOn,photos:a.photos.map(p=>({imgBlob:p.img,zone:p.zone,caption:p.caption,per:p.per}))},b);
   }else if(b.dataset.a==='del'){
     if(delArm[id]){await actDel(id);{const tb=(await kvGet('tomb'))||{};tb[id]=Date.now();await kvSet('tomb',tb);syncSoon(800);}if(S.editId===id)S.editId=null,$('#editBanner').hidden=true;renderPast();refreshPastCount();toast('Deleted');}
     else{delArm[id]=1;b.textContent='Tap to confirm';setTimeout(()=>{delete delArm[id];b.textContent='🗑 Delete';},3000);}
@@ -1119,10 +1130,10 @@ async function api(action,payload){
 }
 async function toWire(a){
   return{id:a.id,date:a.date,title:a.title||'',zone:a.zone||'',by:a.by||'',updated:a.updated,
-    photos:await Promise.all(a.photos.map(async p=>({id:p.id,ord:p.ord,zone:p.zone,caption:p.caption,img:await b2d(p.img)})))};
+    photos:await Promise.all(a.photos.map(async p=>({id:p.id,ord:p.ord,zone:p.zone,caption:p.caption,per:p.per,img:await b2d(p.img)})))};
 }
 async function fromWire(w,synced){
-  const photos=await Promise.all((w.photos||[]).map(async p=>{const img=await d2b(p.img);return{id:p.id,ord:p.ord,zone:p.zone,caption:p.caption||'',crop:newCrop(),src:img,img};}));
+  const photos=await Promise.all((w.photos||[]).map(async p=>{const img=await d2b(p.img);return{id:p.id,ord:p.ord,zone:p.zone,caption:p.caption||'',per:p.per,crop:newCrop(),src:img,img};}));
   return{id:w.id,date:w.date,title:w.title||'',zone:w.zone||'',by:w.by||'',updated:w.updated,synced,photos};
 }
 async function ensureFull(a){
