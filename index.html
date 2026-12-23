@@ -1235,7 +1235,7 @@ function markSel(){[...pgrid.children].forEach(c=>c.classList.toggle('sel',c.dat
 /* Tab visits one stop per slide. Its caption, zone and buttons are reached with Enter, or with Tab once you are inside. */
 function syncTab(){
   const a=document.activeElement,within=a&&pgrid.contains(a)?a.closest('.pc'):null;
-  [...pgrid.children].forEach(c=>{c.tabIndex=0;c.querySelectorAll(SLIDE_CTL).forEach(x=>{x.tabIndex=(c===within&&a!==c)?0:-1;});});
+  [...pgrid.children].forEach(c=>{c.tabIndex=0;c.querySelectorAll(SLIDE_CTL).forEach(x=>{x.tabIndex=(x.dataset.f||(c===within&&a!==c))?0:-1;});});
 }
 function captureFocus(){
   const a=document.activeElement;if(!a||!pgrid.contains(a))return null;
