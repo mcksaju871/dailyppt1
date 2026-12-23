@@ -927,7 +927,9 @@ function byZone(acts){
 $('#mBtn').onclick=async()=>{
   const f=$('#mFrom').value,t=$('#mTo').value;if(!f||!t||f>t)return toast('Check the two dates');
   const acts=(await actAll()).filter(a=>a.date>=f&&a.date<=t);if(!acts.length)return toast('No saved activities between these dates');
-  const rows=byZone(acts).map(([z,r])=>[z,r.ids.size,r.photos]);
+  const rows=byZone(acts).map(([z,r])=>[z,r.ids.size,r.photos]).sort((a,b)=>b[1]-a[1]||b[2]-a[2]);
+  ST.zones.forEach(z=>{if(!rows.some(r=>r[0]===z))rows.push([z,0,0]);});
+  rows.forEach((r,i)=>{const q=rows[i-1];r.rank=q&&q[1]===r[1]&&q[2]===r[2]?q.rank:i+1;});
   rows.push(['Total (saved activities)',acts.length,rows.reduce((s,r)=>s+r[2],0)]);
   const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:'landscape',unit:'pt',format:'a4',compress:true});
   let y;const cell=(txt,x,w)=>{doc.rect(x,y,w,24,'S');const v=String(txt);
@@ -935,9 +937,9 @@ $('#mBtn').onclick=async()=>{
   const head=()=>{frame(doc);doc.setTextColor(0,0,0);doc.setFont('helvetica','bold');doc.setFontSize(16);
     doc.text('Activity Report: '+fmtDate(f)+' to '+fmtDate(t),PW/2,45,{align:'center'});
     doc.setFontSize(11);doc.text([ST.dept,ST.dist].filter(Boolean).join(', '),PW/2,63,{align:'center'});
-    y=80;cell('Zone / office',60,460);cell('Activities',520,130);cell('Photos',650,130);y+=24;doc.setFont('helvetica','normal');};
+    y=80;cell('Rank',60,60);cell('Zone / office',120,400);cell('Activities',520,130);cell('Photos',650,130);y+=24;doc.setFont('helvetica','normal');};
   head();
-  rows.forEach(r=>{if(y>540){doc.addPage('a4','landscape');head();}doc.setTextColor(0,0,0);doc.setFontSize(11);cell(r[0],60,460);cell(r[1],520,130);cell(r[2],650,130);y+=24;});
+  rows.forEach(r=>{if(y>540){doc.addPage('a4','landscape');head();}doc.setTextColor(0,0,0);doc.setFontSize(11);cell(r.rank||'',60,60);cell(r[0],120,400);cell(r[1],520,130);cell(r[2],650,130);y+=24;});
   download(doc.output('blob'),`Activity_Report_${fmtDate(f)}_to_${fmtDate(t)}.pdf`);
 };
 $('#wMake').onclick=async()=>{
